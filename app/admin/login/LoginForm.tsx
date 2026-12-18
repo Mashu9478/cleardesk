@@ -3,10 +3,11 @@
 import { useActionState } from 'react';
 import { login, setup, type LoginState } from './actions';
 
-export default function LoginForm({ firstRun }: { firstRun: boolean }) {
+export default function LoginForm({ firstRun, setupKey = '' }: { firstRun: boolean; setupKey?: string }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(firstRun ? setup : login, {});
   return (
     <form action={action}>
+      {firstRun ? <input type="hidden" name="key" value={setupKey} /> : null}
       {firstRun ? (
         <p className="muted" style={{ fontSize: 14 }}>
           First visit: create your admin account. This page only works once.

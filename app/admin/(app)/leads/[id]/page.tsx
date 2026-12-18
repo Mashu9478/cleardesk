@@ -255,7 +255,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
             <ActionForm action={changeStage.bind(null, lead.id)}>
               <div className="field">
                 <label htmlFor="stage">Move to</label>
-                <select id="stage" name="stage" defaultValue={lead.stage}>
+                <select id="stage" name="stage" defaultValue={lead.stage} key={lead.stage}>
                   {STAGES.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.label}

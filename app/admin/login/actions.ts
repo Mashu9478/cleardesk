@@ -25,6 +25,9 @@ export async function login(_: LoginState, form: FormData): Promise<LoginState> 
 export async function setup(_: LoginState, form: FormData): Promise<LoginState> {
   const existing = await q1('SELECT 1 FROM admin_users LIMIT 1');
   if (existing) return { error: 'An admin account already exists. Please sign in.' };
+  if (!(await setupKeyValid(String(form.get('key') || '')))) {
+    return { error: 'This setup link is not valid. Use the private setup link you were given.' };
+  }
   const email = String(form.get('email') || '').trim().toLowerCase();
   const password = String(form.get('password') || '');
   const confirm = String(form.get('confirm') || '');
@@ -35,8 +38,16 @@ export async function setup(_: LoginState, form: FormData): Promise<LoginState> 
     'INSERT INTO admin_users (email, password_hash) VALUES ($1, $2) RETURNING id',
     [email, await hashPassword(password)],
   );
+  await q("DELETE FROM settings WHERE key = 'setup_key'");
   await startSession('admin', row[0].id);
   redirect('/admin');
+}
+
+/** First-run setup needs the private key stored in settings.setup_key (one-time). */
+export async function setupKeyValid(key: string): Promise<boolean> {
+  if (!key) return false;
+  const row = await q1<{ value: string }>("SELECT value FROM settings WHERE key = 'setup_key'");
+  return !!row?.value && row.value === key;
 }
 
 export async function logout() {

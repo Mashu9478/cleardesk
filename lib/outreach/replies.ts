@@ -147,7 +147,8 @@ async function answer(
 
 async function writeHandoverSummary(s: Settings, lead: Lead, reason: string): Promise<string> {
   const thread = await loadThread(lead.id);
-  const lastIn = [...thread].reverse().find((m) => m.direction === 'in')?.body ?? '';
+  // Website enquiries have no email thread: their message is stored in the lead's notes.
+  const lastIn = [...thread].reverse().find((m) => m.direction === 'in')?.body || lead.notes || '';
   if (hasClaude(s)) {
     try {
       const text = await claude(s, {
@@ -159,7 +160,7 @@ async function writeHandoverSummary(s: Settings, lead: Lead, reason: string): Pr
 Reason for hand-over: ${reason}.
 
 Conversation (oldest first):
-${threadText(thread, s)}
+${thread.length ? threadText(thread, s) : `(No emails yet. Their enquiry / notes: ${lead.notes ?? 'none'})`}
 
 Write 4 short lines:
 Who: who they are.

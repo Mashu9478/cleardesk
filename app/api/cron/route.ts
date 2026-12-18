@@ -10,10 +10,13 @@ export const maxDuration = 60;
 
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) {
+  const url = new URL(req.url);
+  // Vercel Cron sends the Bearer header; ?key= lets an operator trigger a run from a link.
+  const ok = !!secret && (req.headers.get('authorization') === `Bearer ${secret}` || url.searchParams.get('key') === secret);
+  if (!ok) {
     return NextResponse.json({ error: 'unauthorised' }, { status: 401 });
   }
-  const slot = new URL(req.url).searchParams.get('slot') ?? '';
+  const slot = url.searchParams.get('slot') ?? '';
   try {
     const summary = await runCycle(`cron${slot ? ` #${slot}` : ''}`);
     return NextResponse.json({ ok: true, summary });

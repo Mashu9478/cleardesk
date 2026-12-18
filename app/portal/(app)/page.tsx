@@ -19,7 +19,8 @@ export const metadata = { title: 'Overview' };
 
 function greeting() {
   const h = Number(new Date().toLocaleString('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Asia/Karachi' }));
-  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  void h;
+  return 'Hello'; // clients live in many time zones
 }
 
 export default async function PortalHome() {
