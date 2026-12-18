@@ -10,7 +10,7 @@ import { siteUrl } from '../outreach/site';
 import type { SearchInput, SearchResult } from '../outreach/types';
 import { crawlForEmail, pool } from './crawl';
 import { shouldSkipBusiness } from './filters';
-import { geocodeCity, searchGoogle, searchOverpass, type Place } from './places';
+import { geocodeCity, searchGoogle, searchNominatim, searchOverpass, type Place } from './places';
 import { scoreLead } from './score';
 
 export { scoreLead } from './score';
@@ -54,8 +54,21 @@ export async function runSearch(input: SearchInput, opts: SearchOptions = {}): P
       places = await searchGoogle(s.google_places_key, category, city, country, centre);
     } else {
       if (!centre) throw new Error(`Could not find "${city}" on the map`);
-      // Leave at least ~8 s of the budget for reading websites.
-      places = await searchOverpass(category, centre.lat, centre.lon, ua, deadline - 8_000);
+      // Nominatim (reliable) first; the Overpass mirrors only as a backup. Leave ~8 s for reading websites.
+      let nomErr = '';
+      try {
+        places = await searchNominatim(category, centre.lat, centre.lon, ua, deadline - 15_000);
+      } catch (e) {
+        places = [];
+        nomErr = (e as Error).message;
+      }
+      if (places.length < 5) {
+        try {
+          places = places.concat(await searchOverpass(category, centre.lat, centre.lon, ua, deadline - 8_000));
+        } catch (e) {
+          if (!places.length) throw new Error(`${nomErr ? nomErr + ' | ' : ''}${(e as Error).message}`);
+        }
+      }
     }
 
     // 3. Drop competitors, chains and duplicates; prefer places with contact details.

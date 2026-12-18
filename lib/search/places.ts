@@ -175,3 +175,104 @@ export async function geocodeCity(city: string, country: string, ua: string): Pr
     return null;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Nominatim (OpenStreetMap's own search) — reliable free source.      */
+/* Usage policy: max 1 request/second, identifying User-Agent.         */
+/* ------------------------------------------------------------------ */
+
+const PHRASE_FIX: Record<string, string> = {
+  doctors: 'doctor',
+  copyshop: 'copy shop',
+  printing: 'print shop',
+  printer: 'printing company',
+  hvac: 'heating engineer',
+  it: 'IT company',
+  company: 'company office',
+  estate_agent: 'estate agent',
+  advertising_agency: 'advertising agency',
+  employment_agency: 'employment agency',
+  travel_agency: 'travel agency',
+  travel_agent: 'travel agent',
+  graphic_design: 'graphic designer',
+  interior_decoration: 'interior design shop',
+  language_school: 'language school',
+  music_school: 'music school',
+  driving_school: 'driving school',
+  prep_school: 'tuition centre',
+  training: 'training centre',
+};
+
+function shuffle<T>(a: T[]): T[] {
+  const b = [...a];
+  for (let i = b.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [b[i], b[j]] = [b[j], b[i]];
+  }
+  return b;
+}
+
+export async function searchNominatim(
+  category: string,
+  lat: number,
+  lon: number,
+  ua: string,
+  deadline = Date.now() + 40_000,
+  maxTerms = 4,
+): Promise<Place[]> {
+  const cat = CATEGORIES[category];
+  if (!cat) throw new Error(`Unknown category: ${category}`);
+  // Every (key, value) pair of the category, e.g. ['amenity','dentist'].
+  const pairs = cat.osm.flatMap(([k, re]) => re.split('|').map((v) => [k, v] as [string, string]));
+  const terms = shuffle(pairs).slice(0, maxTerms);
+  const p = randomPointNear(lat, lon, 4);
+  const d = 0.06; // ~6–7 km box
+  const viewbox = [p.lon - d * 1.6, p.lat + d, p.lon + d * 1.6, p.lat - d].map((n) => n.toFixed(5)).join(',');
+  const out: Place[] = [];
+  const errs: string[] = [];
+  for (const [key, value] of terms) {
+    if (deadline - Date.now() < 5_000) break;
+    const phrase = PHRASE_FIX[value] ?? value.replace(/_/g, ' ');
+    const url =
+      'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=40&extratags=1&addressdetails=1&bounded=1' +
+      `&viewbox=${viewbox}&q=${encodeURIComponent(phrase)}`;
+    try {
+      const res = await fetch(url, {
+        headers: { 'user-agent': ua, accept: 'application/json', 'accept-language': 'en' },
+        signal: AbortSignal.timeout(Math.min(12_000, deadline - Date.now())),
+      });
+      if (!res.ok) {
+        errs.push(`nominatim HTTP ${res.status}`);
+      } else {
+        const rows: any[] = await res.json();
+        for (const r of rows) {
+          // Keep only real places of the type we asked for (drops streets named "Printer Street" etc.).
+          if (r?.category !== key || r?.type !== value || !r?.name) continue;
+          const t: Record<string, string> = { ...(r.extratags || {}), [key]: value, name: r.name };
+          if (/^(public|government|military|religious)$/i.test(t['operator:type'] || '')) continue;
+          if (t['brand:wikidata'] || t['operator:wikidata']) continue;
+          const a = r.address || {};
+          const address =
+            [[a.house_number, a.road].filter(Boolean).join(' '), a.suburb, a.city || a.town, a.postcode]
+              .filter(Boolean)
+              .join(', ') || null;
+          out.push({
+            name: String(r.name).trim(),
+            source: 'osm',
+            sourceRef: `${r.osm_type}/${r.osm_id}`,
+            website: t.website || t['contact:website'] || t.url || null,
+            email: cleanEmail(t.email || t['contact:email'] || '') || null,
+            phone: t.phone || t['contact:phone'] || t['contact:mobile'] || null,
+            address,
+            tags: t,
+          });
+        }
+      }
+    } catch (e) {
+      errs.push(`nominatim: ${(e as Error).message}`);
+    }
+    await new Promise((r) => setTimeout(r, 1_100)); // usage policy: 1 request per second
+  }
+  if (!out.length && errs.length) throw new Error(errs.join(' | '));
+  return out;
+}
