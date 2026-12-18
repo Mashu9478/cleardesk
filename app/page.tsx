@@ -68,7 +68,7 @@ const SERVICES = [
 
 const STEPS = [
   { title: 'A short chat', text: 'Tell us about your business and the paperwork that eats your time. Ten minutes is enough.' },
-  { title: 'Agree the scope', text: 'We agree exactly what we will handle for you and a small monthly fee. No long contracts.' },
+  { title: 'Agree the scope', text: 'We agree exactly what we will handle for you and a small monthly fee that suits your business.' },
   { title: 'Hand it over', text: 'Send your papers, photos of receipts or give access to the accounts we will look after.' },
   { title: 'We do the work', text: 'We get on with it, and you can watch every task and document in your private client area.' },
 ];
@@ -149,7 +149,7 @@ export default async function Home() {
               </div>
               <ul className="reassure">
                 <li>
-                  <IconCheck /> No long contracts
+                  <IconCheck /> Fee agreed after a free chat
                 </li>
                 <li>
                   <IconLock /> Private client login

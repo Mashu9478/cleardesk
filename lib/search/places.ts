@@ -15,7 +15,12 @@ export type Place = {
   tags: Record<string, string>;
 };
 
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+const OVERPASS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+];
 
 /** A random point within `km` of a centre (uniform over the disc). */
 export function randomPointNear(lat: number, lon: number, km = 6): { lat: number; lon: number } {
@@ -56,12 +61,16 @@ export async function searchOverpass(
   const body = 'data=' + encodeURIComponent(buildOverpassQuery(category, p.lat, p.lon));
   let lastErr = '';
   for (const url of OVERPASS) {
-    const left = Math.min(25_000, deadline - Date.now());
+    const left = Math.min(20_000, deadline - Date.now());
     if (left < 4_000) break;
     try {
       const res = await fetch(url, {
         method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': ua },
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          accept: 'application/json',
+          'user-agent': ua,
+        },
         body,
         signal: AbortSignal.timeout(left),
       });
@@ -69,10 +78,25 @@ export async function searchOverpass(
         lastErr = `Overpass HTTP ${res.status}`;
         continue;
       }
-      const data: any = await res.json();
-      const els: any[] = Array.isArray(data?.elements) ? data.elements : [];
+      // Overloaded mirrors sometimes answer 200 with an XML/HTML error page, or JSON with a "remark".
+      const text = await res.text();
+      let data: any;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        lastErr = `${new URL(url).host} sent an error page`;
+        continue;
+      }
+      if (!Array.isArray(data?.elements) || (data.remark && /error|timed out|runtime/i.test(data.remark))) {
+        lastErr = `${new URL(url).host}: ${String(data?.remark || 'no data').slice(0, 120)}`;
+        continue;
+      }
+      const els: any[] = data.elements;
       return els
         .filter((e) => e?.tags?.name)
+        // Public bodies and branded chains are not buyers of a small-business paperwork service.
+        .filter((e) => !/^(public|government|military|religious)$/i.test(e.tags['operator:type'] || ''))
+        .filter((e) => !e.tags['brand:wikidata'] && !e.tags['operator:wikidata'])
         .map((e) => {
           const t: Record<string, string> = e.tags;
           return {
