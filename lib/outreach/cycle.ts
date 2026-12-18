@@ -96,9 +96,12 @@ export async function runCycle(trigger: string): Promise<Record<string, unknown>
 
     await step('drafts', async () => {
       if (!bool(s.auto_draft_enabled)) return 'skipped: auto-draft off';
-      const pending = await q1<{ n: number }>("SELECT count(*)::int AS n FROM messages WHERE status = 'pending_approval'");
-      const room = Math.min(8, 60 - (pending?.n ?? 0));
-      if (room <= 0) return 'skipped: 60+ emails waiting for approval';
+      // Don't write far ahead of what Gmail can send: cap the unsent queue (waiting for approval or approved).
+      const pending = await q1<{ n: number }>(
+        "SELECT count(*)::int AS n FROM messages WHERE status IN ('pending_approval','approved') AND kind = 'first'",
+      );
+      const room = Math.min(8, 100 - (pending?.n ?? 0));
+      if (room <= 0) return 'skipped: 100 first emails already queued';
       const ids = await leadsToDraft(s, room);
       let drafted = 0;
       let failed = 0;
