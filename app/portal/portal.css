@@ -1,0 +1,17 @@
+/* Small additions for the client portal and admin client pages (uses globals.css variables). */
+.split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 960px) { .split { grid-template-columns: 1fr; } }
+.cell-title { font-weight: 600; }
+.cell-sub { color: var(--muted); font-size: 13px; white-space: pre-wrap; }
+.nowrap { white-space: nowrap; }
+.right { text-align: right; }
+.inline-form { display: inline; }
+.form-row { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; }
+.form-row .field { margin-bottom: 0; }
+.client-head .meta { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 14px; margin-top: 6px; }
+.copy-box { display: flex; gap: 8px; align-items: center; }
+.copy-box input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 14px; font-size: 14px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; white-space: pre-wrap; word-break: break-word; }
+tr.overdue td { background: #fff8f8; }
