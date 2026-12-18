@@ -41,7 +41,7 @@ export async function runSearch(input: SearchInput, opts: SearchOptions = {}): P
   try {
     if (!CATEGORIES[category]) throw new Error(`Unknown client type "${category}"`);
     if (!city) throw new Error('Please choose or type a city');
-    const ua = `ClearDeskBot/1.0 (+${siteUrl(s)})`;
+    const ua = `ClearDesk/1.0 (+${siteUrl(s)}; contact ${s.gmail_address})`;
 
     // 1. City centre: from our list, else geocode free text.
     const known = COUNTRIES[country]?.cities.find((c) => c.name.toLowerCase() === city.toLowerCase());

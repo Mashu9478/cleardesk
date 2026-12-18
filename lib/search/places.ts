@@ -59,7 +59,7 @@ export async function searchOverpass(
 ): Promise<Place[]> {
   const p = randomPointNear(lat, lon, 6);
   const body = 'data=' + encodeURIComponent(buildOverpassQuery(category, p.lat, p.lon));
-  let lastErr = '';
+  const errs: string[] = [];
   for (const url of OVERPASS) {
     const left = Math.min(20_000, deadline - Date.now());
     if (left < 4_000) break;
@@ -75,7 +75,7 @@ export async function searchOverpass(
         signal: AbortSignal.timeout(left),
       });
       if (!res.ok) {
-        lastErr = `Overpass HTTP ${res.status}`;
+        errs.push(`${new URL(url).host} HTTP ${res.status}`);
         continue;
       }
       // Overloaded mirrors sometimes answer 200 with an XML/HTML error page, or JSON with a "remark".
@@ -84,11 +84,11 @@ export async function searchOverpass(
       try {
         data = JSON.parse(text);
       } catch {
-        lastErr = `${new URL(url).host} sent an error page`;
+        errs.push(`${new URL(url).host} sent an error page: ${text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 140)}`);
         continue;
       }
       if (!Array.isArray(data?.elements) || (data.remark && /error|timed out|runtime/i.test(data.remark))) {
-        lastErr = `${new URL(url).host}: ${String(data?.remark || 'no data').slice(0, 120)}`;
+        errs.push(`${new URL(url).host}: ${String(data?.remark || 'no data').slice(0, 120)}`);
         continue;
       }
       const els: any[] = data.elements;
@@ -111,10 +111,10 @@ export async function searchOverpass(
           };
         });
     } catch (e) {
-      lastErr = (e as Error).message;
+      errs.push(`${new URL(url).host}: ${(e as Error).message}`);
     }
   }
-  throw new Error(`Map search failed: ${lastErr || 'no response'}`);
+  throw new Error(`Map search failed — ${errs.join(' | ') || 'no response'}`);
 }
 
 export async function searchGoogle(
