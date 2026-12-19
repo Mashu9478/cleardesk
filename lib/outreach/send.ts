@@ -19,14 +19,18 @@ const COUNTRY_TZ: Record<string, string> = {
   KW: 'Asia/Kuwait',
 };
 
-/** 08:00–18:00 Monday–Friday in the recipient's country. Unknown country → always OK. */
+/** Weekend days per country (Kuwait works Sunday–Thursday). */
+const WEEKEND: Record<string, string[]> = { KW: ['Fri', 'Sat'] };
+
+/** 08:00–18:00 on the recipient country's working days. Unknown country → always OK. */
 export function inSendingWindow(country: string | null | undefined, now = new Date()): boolean {
   const tz = country ? COUNTRY_TZ[country.toUpperCase()] : undefined;
   if (!tz) return true;
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: 'numeric', hour12: false }).formatToParts(now);
   const wd = parts.find((p) => p.type === 'weekday')?.value ?? '';
   const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0) % 24;
-  if (wd === 'Sat' || wd === 'Sun') return false;
+  const weekend = WEEKEND[country!.toUpperCase()] ?? ['Sat', 'Sun'];
+  if (weekend.includes(wd)) return false;
   return hour >= 8 && hour < 18;
 }
 
