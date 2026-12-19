@@ -14,6 +14,7 @@ export type ClaudeOptions = {
   system?: string;
   prompt: string;
   maxTokens?: number;
+  /** Ignored: current Claude models reject a temperature setting. Kept so callers need no change. */
   temperature?: number;
   /** Abort the HTTP call after this many ms (default 30 s). */
   timeoutMs?: number;
@@ -37,7 +38,6 @@ export async function claude(s: Settings, o: ClaudeOptions): Promise<string> {
     body: JSON.stringify({
       model,
       max_tokens: o.maxTokens ?? 700,
-      temperature: o.temperature ?? 0.6,
       ...(o.system ? { system: o.system } : {}),
       messages: [{ role: 'user', content: o.prompt }],
     }),
