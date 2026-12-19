@@ -210,3 +210,51 @@ export async function draftDueFollowups(s: Settings, deadline: number, limit = 1
   }
   return out;
 }
+
+/**
+ * Rewrite queued (approved or waiting, not yet sent) first emails with Claude, in place.
+ * Used once after the Claude key is added, so template drafts become personal ones.
+ * Only messages still unsent are touched; anything Claude can't improve is left as it is.
+ */
+export async function redraftQueuedFirstEmails(
+  deadline: number,
+  limit = 12,
+): Promise<{ rewritten: number; kept: number; remaining: number }> {
+  const s = await getSettings();
+  if (!s.anthropic_api_key) throw new Error('Claude API key is not set');
+  const rows = await q<{ id: number; lead_id: number }>(
+    `SELECT m.id, m.lead_id FROM messages m
+     WHERE m.kind = 'first' AND m.status IN ('approved','pending_approval') AND m.sent_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM events e WHERE e.lead_id = m.lead_id AND e.type = 'redrafted')
+     ORDER BY m.id LIMIT $1`,
+    [limit],
+  );
+  let rewritten = 0;
+  let kept = 0;
+  // Three at a time keeps well inside the function time limit and Claude rate limits.
+  for (let i = 0; i < rows.length && Date.now() < deadline - 12_000; i += 3) {
+    await Promise.all(
+      rows.slice(i, i + 3).map(async (r) => {
+        const lead = await getLead(r.lead_id);
+        if (!lead) return;
+        const out = await writeFirstEmail(s, lead);
+        if (out.ai) {
+          await q(
+            `UPDATE messages SET subject = $2, body = $3 WHERE id = $1 AND status IN ('approved','pending_approval') AND sent_at IS NULL`,
+            [r.id, out.subject, out.body],
+          );
+          rewritten++;
+        } else {
+          kept++;
+        }
+        await logEvent(r.lead_id, 'redrafted', out.ai ? 'first email rewritten by Claude' : 'kept template');
+      }),
+    );
+  }
+  const left = await q<{ n: number }>(
+    `SELECT count(*)::int AS n FROM messages m
+     WHERE m.kind = 'first' AND m.status IN ('approved','pending_approval') AND m.sent_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM events e WHERE e.lead_id = m.lead_id AND e.type = 'redrafted')`,
+  );
+  return { rewritten, kept, remaining: left[0]?.n ?? 0 };
+}

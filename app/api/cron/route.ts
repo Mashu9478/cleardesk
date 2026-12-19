@@ -4,6 +4,7 @@
  */
 import { NextResponse } from 'next/server';
 import { runCycle } from '@/lib/outreach';
+import { redraftQueuedFirstEmails } from '@/lib/outreach/draft';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -17,6 +18,14 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'unauthorised' }, { status: 401 });
   }
   const slot = url.searchParams.get('slot') ?? '';
+  // Operator action: rewrite queued first emails with Claude (in batches; call again until remaining = 0).
+  if (url.searchParams.get('action') === 'redraft') {
+    try {
+      return NextResponse.json({ ok: true, redraft: await redraftQueuedFirstEmails(Date.now() + 55_000) });
+    } catch (e) {
+      return NextResponse.json({ ok: false, error: (e as Error).message }, { status: 500 });
+    }
+  }
   try {
     const summary = await runCycle(`cron${slot ? ` #${slot}` : ''}`);
     return NextResponse.json({ ok: true, summary });
