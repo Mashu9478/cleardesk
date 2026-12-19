@@ -24,7 +24,11 @@ export async function GET(req: Request) {
   // Operator diagnostic: one tiny Claude call with each configured model; reports errors only, never the key.
   if (url.searchParams.get('action') === 'claudetest') {
     const st = await getSettings();
-    const result: Record<string, string> = { writer_model: st.claude_model_writer, fast_model: st.claude_model_fast };
+    const result: Record<string, string> = {
+      build: (process.env.VERCEL_GIT_COMMIT_SHA || 'local').slice(0, 7),
+      writer_model: st.claude_model_writer,
+      fast_model: st.claude_model_fast,
+    };
     for (const m of ['writer', 'fast'] as const) {
       try {
         const t = await claude(st, { model: m, prompt: 'Reply with the single word OK.', maxTokens: 10 });
