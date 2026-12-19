@@ -5,6 +5,8 @@
 import { NextResponse } from 'next/server';
 import { runCycle } from '@/lib/outreach';
 import { redraftQueuedFirstEmails } from '@/lib/outreach/draft';
+import { claude } from '@/lib/ai';
+import { getSettings } from '@/lib/settings';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -19,6 +21,20 @@ export async function GET(req: Request) {
   }
   const slot = url.searchParams.get('slot') ?? '';
   // Operator action: rewrite queued first emails with Claude (in batches; call again until remaining = 0).
+  // Operator diagnostic: one tiny Claude call with each configured model; reports errors only, never the key.
+  if (url.searchParams.get('action') === 'claudetest') {
+    const st = await getSettings();
+    const result: Record<string, string> = { writer_model: st.claude_model_writer, fast_model: st.claude_model_fast };
+    for (const m of ['writer', 'fast'] as const) {
+      try {
+        const t = await claude(st, { model: m, prompt: 'Reply with the single word OK.', maxTokens: 10 });
+        result[m] = `ok: ${t.slice(0, 20)}`;
+      } catch (e) {
+        result[m] = `error: ${(e as Error).message.slice(0, 300)}`;
+      }
+    }
+    return NextResponse.json(result);
+  }
   if (url.searchParams.get('action') === 'redraft') {
     try {
       return NextResponse.json({ ok: true, redraft: await redraftQueuedFirstEmails(Date.now() + 55_000) });
