@@ -54,3 +54,29 @@ export async function logout() {
   await endSession('admin');
   redirect('/admin/login');
 }
+
+/** One-time key for resetting the admin password (settings.reset_key). Expires after 24 hours. */
+export async function resetKeyValid(key: string): Promise<boolean> {
+  if (!key) return false;
+  const row = await q1<{ value: string }>(
+    "SELECT value FROM settings WHERE key = 'reset_key' AND updated_at > now() - interval '24 hours'",
+  );
+  return !!row?.value && row.value === key;
+}
+
+/** Sets a new password for the admin account using the one-time reset link, then signs in. */
+export async function resetPassword(_: LoginState, form: FormData): Promise<LoginState> {
+  if (!(await resetKeyValid(String(form.get('key') || '')))) {
+    return { error: 'This reset link is not valid or has expired. Ask for a new one.' };
+  }
+  const password = String(form.get('password') || '');
+  const confirm = String(form.get('confirm') || '');
+  if (password.length < 10) return { error: 'Use at least 10 characters for the password.' };
+  if (password !== confirm) return { error: 'The two passwords do not match.' };
+  const user = await q1<{ id: number }>('SELECT id FROM admin_users ORDER BY id LIMIT 1');
+  if (!user) return { error: 'No admin account exists yet.' };
+  await q('UPDATE admin_users SET password_hash = $2 WHERE id = $1', [user.id, await hashPassword(password)]);
+  await q("DELETE FROM settings WHERE key = 'reset_key'");
+  await startSession('admin', user.id);
+  redirect('/admin');
+}
