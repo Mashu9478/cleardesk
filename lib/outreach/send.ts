@@ -19,6 +19,14 @@ const COUNTRY_TZ: Record<string, string> = {
   KW: 'Asia/Kuwait',
 };
 
+/** Public holidays (local dates) when nobody reads cold email. Extend as needed. */
+const HOLIDAYS: Record<string, string[]> = {
+  GB: ['2026-12-25', '2026-12-28', '2027-01-01'],
+  US: ['2026-12-25', '2027-01-01'],
+  MY: ['2026-12-25', '2027-01-01'],
+  KW: ['2027-01-01'],
+};
+
 /** Weekend days per country (Kuwait works Sunday–Thursday). */
 const WEEKEND: Record<string, string[]> = { KW: ['Fri', 'Sat'] };
 
@@ -29,8 +37,11 @@ export function inSendingWindow(country: string | null | undefined, now = new Da
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: 'numeric', hour12: false }).formatToParts(now);
   const wd = parts.find((p) => p.type === 'weekday')?.value ?? '';
   const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0) % 24;
-  const weekend = WEEKEND[country!.toUpperCase()] ?? ['Sat', 'Sun'];
+  const cc = country!.toUpperCase();
+  const weekend = WEEKEND[cc] ?? ['Sat', 'Sun'];
   if (weekend.includes(wd)) return false;
+  const localDate = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(now); // YYYY-MM-DD
+  if (HOLIDAYS[cc]?.includes(localDate)) return false;
   return hour >= 8 && hour < 18;
 }
 
@@ -254,23 +265,43 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Send approved messages: replies first, then follow-ups, then first emails; cap, window and time budget apply. */
 export async function sendApprovedBatch(s: Settings, deadline: number, maxSends = 8) {
   const out = { sent: 0, failed: 0, waiting_for_business_hours: 0, waiting_for_cap: 0 };
-  const rows = await q<{ id: number; kind: string }>(
-    `SELECT m.id, m.kind FROM messages m
+  const rows = await q<{ id: number; kind: string; country: string | null }>(
+    `SELECT m.id, m.kind, l.country FROM messages m JOIN leads l ON l.id = m.lead_id
      WHERE m.direction = 'out' AND m.status = 'approved'
        AND (m.sent_at IS NULL OR m.sent_at < now() - interval '10 minutes')
      ORDER BY CASE m.kind WHEN 'ai_reply' THEN 0 WHEN 'manual' THEN 0 WHEN 'followup' THEN 1 ELSE 2 END, m.created_at
      LIMIT 80`,
   );
   let capHit = false;
+  // Fair share: split the daily cap between the countries that have capped emails waiting, so the
+  // country whose business day starts first (the UK) can't use up the whole day's allowance.
+  const cap = num(s.daily_send_cap, 25);
+  const waitingCountries = new Set(rows.filter((r) => isCapped(r.kind)).map((r) => r.country || '?'));
+  const share = Math.max(1, Math.ceil(cap / Math.max(1, waitingCountries.size)));
+  const sentBy = new Map(
+    (
+      await q<{ country: string | null; n: number }>(
+        `SELECT l.country, count(*)::int AS n FROM messages m JOIN leads l ON l.id = m.lead_id
+         WHERE m.direction = 'out' AND m.status = 'sent' AND m.kind IN ('first','followup')
+           AND m.sent_at > now() - interval '24 hours' GROUP BY l.country`,
+      )
+    ).map((x) => [x.country || '?', x.n]),
+  );
   for (const r of rows) {
     if (out.sent >= maxSends || Date.now() > deadline) break;
     if (capHit && isCapped(r.kind)) {
       out.waiting_for_cap++;
       continue;
     }
+    const cc = r.country || '?';
+    if (isCapped(r.kind) && (sentBy.get(cc) ?? 0) >= share) {
+      out.waiting_for_cap++;
+      continue;
+    }
     const res = await deliver(r.id, { s });
     if (res.ok) {
       out.sent++;
+      if (isCapped(r.kind)) sentBy.set(cc, (sentBy.get(cc) ?? 0) + 1);
       await sleep(1500);
     } else if (res.skipped === 'window') out.waiting_for_business_hours++;
     else if (res.skipped === 'cap') {
